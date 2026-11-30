@@ -38,69 +38,122 @@ function showWords(){
  $('wordPageStatus').textContent=(start+1)+'–'+Math.min(start+wordPageSize,words.length)+' of '+words.length;
  $('wordsPrevious').disabled=wordPage===0;
  $('wordsNext').disabled=wordPage===pages-1;
- $('reviewCount').textContent=due.size+' due for review';
+ $('reviewCount').textContent=due.size+' due';
+ $('reviewStart').disabled=!Object.keys(state.words).length;
+ $('reviewStart').textContent=due.size?'Start review':'Practice words';
 }
 $('wordSearch').oninput=$('wordFilter').onchange=()=>{wordPage=0;showWords()};
 $('wordsPrevious').onclick=()=>{wordPage--;showWords()};
 $('wordsNext').onclick=()=>{wordPage++;showWords()};
 
-let reviewQueue=[],missedWords=new Set(),reviewId=null;
-function spellingClue(word){
- if(word.meaning) return word.meaning;
- const example=word.example||word.context||'';
- const start=example.toLowerCase().indexOf(word.word.toLowerCase());
- return start<0?'':example.slice(0,start)+'____'+example.slice(start+word.word.length);
+const reviewBatchSize=10;
+let reviewRound=null,reviewId=null;
+const reviewDelays=[0,1,3,7,14,30];
+
+function maskReviewText(text,word){
+ const forms=[word.word,...(word.observedForms||[])].sort((a,b)=>b.length-a.length);
+ if(!text||!forms[0])return text||'';
+ const pattern=forms.map(form=>form.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&').replace(/['’]/g,"['’]")).join('|');
+ return text.replace(new RegExp('(?<![A-Za-z])(?:'+pattern+')(?![A-Za-z])','gi'),'____');
 }
-function spellingMode(){return $('reviewMode').value==='spelling'}
+function spellingPrompt(word){
+ const masked=maskReviewText(word.meaning,word).trim();
+ const meaning=masked.replace(/____/g,'').trim()?masked:'';
+ for(const value of [word.example,word.context]){
+  const example=maskReviewText(value,word);
+  if(example!==value&&example.includes('____'))return {meaning,example};
+ }
+ return {meaning,example:''};
+}
+function showReviewProgress(){
+ $('reviewPosition').textContent=reviewRound.completed+' / '+reviewRound.total+' complete'+(reviewRound.retrying?' · Retry':'');
+ $('reviewMeter').max=reviewRound.total;
+ $('reviewMeter').value=reviewRound.completed;
+}
 function nextReview(){
- reviewId=reviewQueue.shift()||null;
- const word=state.words[reviewId],spelling=spellingMode();
+ const turn=reviewRound.queue.shift();
+ if(!turn){finishReview();return}
+ reviewId=turn.id;reviewRound.retrying=turn.retrying;
+ const word=state.words[reviewId];
+ const {meaning,example}=spellingPrompt(word);
+ const listen=pronunciationButton(word.word,'Listen');
+ reviewRound.spelling=$('reviewMode').value==='spelling'&&!!(meaning||example||listen);
+ const spelling=reviewRound.spelling;
  const card=$('reviewCard');
- card.replaceChildren(el('p',word?(spelling?spellingClue(word):syllableLabel(word)):'Review complete.','reviewCue'));
+ card.replaceChildren(el('p',spelling?(meaning||example||'Listen and spell.'):syllableLabel(word),'reviewCue'));
  card.hidden=false;
- if(word?.source)card.dataset.passageId=word.source;else delete card.dataset.passageId;
- $('spellingForm').hidden=!word||!spelling;
+ if(word.source)card.dataset.passageId=word.source;else delete card.dataset.passageId;
+ if(spelling){
+  if(listen)card.append(listen);
+  if(meaning&&example){
+   const hint=el('details',undefined,'reviewHint');
+   hint.append(el('summary','Example hint'),el('p',example));card.append(hint);
+  }
+ }
+ showReviewProgress();
+ $('spellingForm').hidden=!spelling;
  $('spellingAnswer').value='';
- if(word&&spelling)$('spellingAnswer').focus();
- $('reveal').hidden=!word||spelling;
+ $('reveal').hidden=false;
  $('forgot').hidden=$('remember').hidden=$('reviewNext').hidden=true;
- $('reviewStart').hidden=!!word;
- $('reviewEnd').hidden=!word;
- $('reviewMode').disabled=!!word;
+ (spelling?$('spellingAnswer'):$('reveal')).focus();
 }
 $('reviewStart').onclick=()=>{
- reviewQueue=dueWords().filter(([,w])=>!spellingMode()||spellingClue(w)).map(([id])=>id);
- missedWords=new Set();
+ const due=dueWords();
+ const pool=due.length?due:Object.entries(state.words).sort(([,a],[,b])=>(a.level||0)-(b.level||0)||(a.due||'').localeCompare(b.due||''));
+ const queue=pool.slice(0,reviewBatchSize).map(([id])=>({id,retrying:false}));
+ if(!queue.length)return;
+ reviewRound={queue,total:queue.length,completed:0,firstTry:0,missed:new Set(),scheduled:!!due.length};
+ $('reviewSetup').hidden=true;$('reviewProgress').hidden=false;
  nextReview();
- if(!reviewId)$('reviewCard').textContent='No words ready for this review mode.';
 };
-$('reviewEnd').onclick=()=>{
- reviewQueue=[];nextReview();$('reviewCard').hidden=true;
+$('reviewMode').onchange=()=>{
+ $('reviewModeHelp').textContent=$('reviewMode').value==='spelling'?'Read the clue and type the English word.':'Recall the meaning before turning the card over.';
 };
-$('reviewMode').onchange=()=>{$('reviewCard').hidden=true};
+function finishReview(){
+ const {completed,total,firstTry,missed}=reviewRound;
+ const card=$('reviewCard');
+ card.replaceChildren(el('h3',completed===total?'Round complete':'Round ended'),el('p',completed+' of '+total+' completed · '+firstTry+' right first time'));
+ if(missed.size)card.append(el('p','Review again: '+[...missed].map(id=>state.words[id].word).join(', '),'reviewMisses'));
+ delete card.dataset.passageId;
+ reviewId=null;reviewRound=null;
+ $('reviewProgress').hidden=$('spellingForm').hidden=true;
+ $('reveal').hidden=$('forgot').hidden=$('remember').hidden=$('reviewNext').hidden=true;
+ $('reviewSetup').hidden=false;
+ $('reviewStart').focus();
+}
+$('reviewEnd').onclick=finishReview;
+function showReviewAnswer(word){
+ const card=$('reviewCard');
+ if(reviewRound.spelling)card.append(el('strong',syllableLabel(word),'reviewHeadword'));
+ card.append(renderPronunciations(word,true));
+ for(const value of [reviewRound.spelling?'':word.meaning,word.example,word.translation].filter(Boolean))card.append(el('p',value));
+}
 $('reveal').onclick=()=>{
  const word=state.words[reviewId];
- if(!word)return;
- const card=$('reviewCard');
- card.append(renderPronunciations(word,true));
- for(const value of [word.meaning,word.example,word.translation].filter(Boolean))card.append(el('p',value));
+ if(!word||$('reveal').hidden)return;
+ if(reviewRound.spelling){showSpellingResult(word,'');return}
+ showReviewAnswer(word);
  $('forgot').hidden=$('remember').hidden=false;
  $('reveal').hidden=true;
+ $('remember').focus();
 };
-function rateWord(word,correct){
- word.level=correct?Math.min(5,(word.level||0)+1):0;
- const delay=correct?[0,1,3,7,14,30][word.level]*86400000:600000;
- word.due=new Date(Date.now()+delay).toISOString();
- word.updated=now();save();showWords();
-}
-function rateCard(correct){
+function recordReview(correct){
+ const {retrying,scheduled}=reviewRound;
  const word=state.words[reviewId];
- if(!word)return;
- rateWord(word,correct);
- nextReview();
+ if(!retrying&&scheduled){
+  word.level=correct?Math.min(5,(word.level||0)+1):0;
+  const delay=correct?reviewDelays[word.level]*86400000:600000;
+  word.due=new Date(Date.now()+delay).toISOString();
+  word.updated=now();save();showWords();
+ }
+ if(correct&&!retrying)reviewRound.firstTry++;
+ if(!correct)reviewRound.missed.add(reviewId);
+ if(!correct&&!retrying)reviewRound.queue.push({id:reviewId,retrying:true});
+ else reviewRound.completed++;
+ showReviewProgress();
 }
-$('forgot').onclick=()=>rateCard(false);
-$('remember').onclick=()=>rateCard(true);
+$('forgot').onclick=()=>{recordReview(false);nextReview()};
+$('remember').onclick=()=>{recordReview(true);nextReview()};
 
 function markSpelling(value,reference){
  const line=el('span'),a=norm(value),b=norm(reference);
@@ -110,23 +163,27 @@ function markSpelling(value,reference){
  line.append(a.slice(0,start),el('mark',a.slice(start,a.length-end)||'∅'),a.slice(a.length-end));
  return line;
 }
+function showSpellingResult(word,value){
+ const correct=norm(value)===norm(word.word);
+ recordReview(correct);
+ const card=$('reviewCard'),feedback=el('div',undefined,correct?'reviewFeedback ok':'reviewFeedback bad');
+ card.querySelectorAll(':scope > button, .reviewHint').forEach(node=>node.remove());
+ feedback.append(el('strong',correct?'Correct':value?'Check the spelling':'Answer revealed'));
+ if(value&&!correct){
+  const typed=el('p','Your spelling: '),expected=el('p','Expected: ');
+  typed.append(markSpelling(value,word.word));
+  expected.append(markSpelling(word.word,value));
+  feedback.append(typed,expected);
+ }
+ if(!correct)feedback.append(el('p',reviewRound.retrying?'Keep practising this word.':'You’ll see this word again this round.'));
+ card.append(feedback);
+ showReviewAnswer(word);
+ $('spellingForm').hidden=$('reveal').hidden=true;
+ $('reviewNext').hidden=false;$('reviewNext').focus();
+}
 $('spellingForm').onsubmit=event=>{
  event.preventDefault();
  const word=state.words[reviewId],value=$('spellingAnswer').value;
- if(!word||!norm(value))return;
- const correct=norm(value)===norm(word.word),card=$('reviewCard');
- if(correct){
-  if(!missedWords.has(reviewId))rateWord(word,true);
-  card.append(el('p','Correct · '+word.word,'ok'));
- }else{
-  if(!missedWords.has(reviewId))rateWord(word,false);
-  missedWords.add(reviewId);
-  reviewQueue.push(reviewId);
-  const typed=el('p','Your spelling: '),expected=el('p','Correct spelling: ');
-  typed.append(markSpelling(value,word.word));
-  expected.append(markSpelling(word.word,value));
-  card.append(typed,expected,el('p','This word will come up again.','muted'));
- }
- $('spellingForm').hidden=true;$('reviewNext').hidden=false;$('reviewNext').focus();
+ if(word&&!$('spellingForm').hidden&&norm(value))showSpellingResult(word,value);
 };
 $('reviewNext').onclick=nextReview;

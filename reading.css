@@ -191,6 +191,8 @@ header nav button { padding: 8px 13px; background: #f4f8f9; }
 
 #words { max-width: 1080px; margin: 16px auto; padding: 0; background: transparent; border: 0; }
 .vocabularyLayout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: 18px; }
+.vocabularyLayout:has(#reviewProgress:not([hidden])) { grid-template-columns: minmax(0, 640px); justify-content: center; }
+.vocabularyLayout:has(#reviewProgress:not([hidden])) .vocabularyList { display: none; }
 .vocabularyList, .reviewPanel { background: #fff; border: 1px solid #dbe5e8; border-radius: 12px; padding: 20px; min-width: 0; }
 .vocabulary h2 { font-size: 22px; color: #173c49; margin: 0 0 12px; }
 .wordFilters { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -205,10 +207,25 @@ header nav button { padding: 8px 13px; background: #f4f8f9; }
 .wordEntry details { margin-top: 6px; }
 .wordEntry details p { margin-left: 12px; }
 .wordPages { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: #45616a; }
-.reviewPanel { background: #f5faf9; }
-.wordReviewCard { background: white; border: 1px solid #d9e6e6; border-radius: 9px; padding: 12px 15px; margin: 13px 0; }
-.reviewCue { font-weight: 650; font-size: 18px; line-height: 1.5; }
-#spellingForm label { margin: 0; font-size: 13px; }
+.reviewPanel { background: #f5faf9; border-top: 4px solid #28666d; }
+.reviewHeader { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.reviewHeader h2 { font: 600 24px/1.2 Georgia, serif; }
+.reviewHeader p { margin: 0; white-space: nowrap; }
+.reviewSetup { display: grid; grid-template-columns: 1fr auto; gap: 7px 12px; align-items: center; }
+.reviewSetup label { margin: 0; font-weight: 600; }
+.reviewSetup p { margin: 0; }
+.reviewProgress { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 7px; font-size: 13px; }
+.reviewProgress progress { width: 100%; height: 7px; accent-color: #28666d; }
+.reviewProgress button { padding: 5px 8px; font-size: 12px; }
+.wordReviewCard { background: white; border: 1px solid #d9e6e6; border-radius: 9px; padding: 16px; margin: 13px 0; }
+.wordReviewCard h3 { margin: 0 0 7px; color: #173c49; }
+.reviewCue, .reviewHeadword { font: 600 21px/1.5 Georgia, Cambria, serif; }
+.reviewHint, .reviewFeedback { margin: 9px 0; }
+.reviewHint summary { color: #315d69; cursor: pointer; }
+.reviewFeedback { padding: 8px 11px; border-radius: 6px; background: #fff5ed; }
+.reviewFeedback.ok { background: #eaf5eb; }
+.reviewMisses { color: #744224; }
+#spellingForm label { margin: 0; font-size: 13px; font-weight: 600; }
 #spellingAnswer { flex: 1; width: 0; min-width: 7ch; }
 .wordReviewCard mark { background: #ffe0ce; color: #832f1c; border-radius: 3px; padding: 0 2px; }
 .wordTools .ipaList, .vocabulary .ipaList { width: auto; max-width: 100%; margin: 0; }

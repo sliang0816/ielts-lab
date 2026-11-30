@@ -202,18 +202,22 @@ function markIeltsWords(){
  const toggle=$('vocabUnderline');toggle.disabled=!count;
  toggle.textContent=article.classList.contains('noVocabUnderline')?'Show vocabulary underlines':'Hide vocabulary underlines';
 }
+function pronunciationButton(word,label='Play'){
+ if(!('speechSynthesis'in window))return null;
+ const button=makeButton(label,()=>{
+  const utterance=new SpeechSynthesisUtterance(word);utterance.lang='en-GB';
+  window.speechSynthesis.cancel();window.speechSynthesis.speak(utterance);
+ });
+ button.setAttribute('aria-label',label+' pronunciation');
+ return button;
+}
 function renderPronunciations(w,withAudio=false){
  const list=el('div',undefined,'ipaList');
  const ipa=typeof w.uk==='string'?w.uk.trim().replace(/^\/+|\/+$/g,'').trim():'';
  const row=el('div',undefined,'ipaRow');
- if(ipa)row.append(el('span','UK','ipaAccent'),el('span','/'+ipa+'/','ipaText'));
- if(withAudio&&'speechSynthesis'in window){
-  const play=makeButton('Play',()=>{
-   const utterance=new SpeechSynthesisUtterance(w.word);utterance.lang='en-GB';
-   window.speechSynthesis.cancel();window.speechSynthesis.speak(utterance);
-  });
-  play.setAttribute('aria-label','Play British pronunciation');row.append(play);
- }
+ if(ipa)row.append(el('span','/'+ipa+'/','ipaText'));
+ const play=withAudio?pronunciationButton(w.word):null;
+ if(play)row.append(play);
  if(row.childElementCount)list.append(row);
  return list;
 }

@@ -12,7 +12,7 @@ function showWords(){
  const weekAgo=Date.now()-7*86400000;
  const words=Object.entries(state.words)
   .filter(([id,w])=>(filter!=='due'||due.has(id))&&(filter!=='recent'||Date.parse(w.date)>=weekAgo))
-  .filter(([,w])=>[w.word,w.meaning].some(value=>norm(value||'').includes(query)))
+  .filter(([,w])=>[w.word,w.meaning,...(w.observedForms||[])].some(value=>norm(value||'').includes(query)))
   .sort(([,a],[,b])=>(b.date||'').localeCompare(a.date||''));
  const pages=Math.max(1,Math.ceil(words.length/wordPageSize));
  wordPage=Math.min(wordPage,pages-1);

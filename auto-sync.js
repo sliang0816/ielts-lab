@@ -3,6 +3,7 @@
 const syncRepository='https://api.github.com/repos/sliang0816/ielts-lab-study';
 const syncURL=syncRepository+'/contents/data/state.json';
 const syncPref='ielts-sync-preferences-v1',syncSecret='ielts-sync-token-v1';
+state=migrateVocabulary(state);
 for(const id of Object.keys(localStorage)){
  const kind=id.startsWith('ielts-review-v1:')?'reviewAnalysis':/^ielts-text-v1:.+:zh:/.test(id)?'paragraphTranslations':null;
  if(!kind)continue;

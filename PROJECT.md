@@ -31,7 +31,7 @@ python -m http.server 8080 --bind 127.0.0.1
 | `data/catalog.json`、`data/cambridge*.js` | 教材目录、PDF 页码、答案索引 |
 | `data/parsed/`、`data/translations/`、`data/analysis/` | 结构化原文与题目、中文译文、精读及词汇和逐题解析 |
 | 私有仓库的 `data/state.json` | 学习记录、词汇与复习状态、生成的译文及解析 |
-| `vocabulary.js` | 分页、搜索、闪卡及拼写复习 |
+| `vocabulary.js`、`word-forms.js` | 分页、搜索、闪卡、拼写复习及旧词形迁移 |
 
 文章文件名使用 `book-test-passage.json`。例如 `13-1-1.json` 对应 Cambridge IELTS 13 Test 1 Passage 1。资料以教材标识和 PDF 的 `sourceBlob` 校验。页面刷新后会向同源重新验证结构化原文。原有下载缓存可在加载失败时使用，旧版已导入的内容依然可以读取。
 

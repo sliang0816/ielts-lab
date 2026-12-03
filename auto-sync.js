@@ -15,7 +15,8 @@ for(const id of Object.keys(localStorage)){
 save();
 let syncTimer=null,syncBusy=false,syncAgain=false,dirty=false,applyingRemote=false,failures=0,lastLocal=JSON.stringify(state),lastSuccess=0;
 const localSave=save;
-function syncStatus(msg){$('status').textContent=msg;$('syncIndicator').textContent=msg}
+function syncStatus(msg){for(const id of ['status','syncIndicator','studySyncStatus'])$(id).textContent=msg}
+$('studySyncSettings').onclick=()=> $('nav').querySelector('[data-view="settings"]').click();
 function enabled(){return $('autoSync').checked&&!!$('token').value.trim()}
 function scheduleSync(delay=4500){clearTimeout(syncTimer);if(enabled())syncTimer=setTimeout(()=>syncNow(false),delay)}
 function saveStudyCache(kind,id,entry){
@@ -34,6 +35,7 @@ $('token').onchange=()=>{persistedPrefs();if(enabled())scheduleSync(0);else sync
 async function requestState(headers){
  const signal=AbortSignal.timeout(20000);
  const r=await fetch(syncURL+'?ref=main',{headers:{...headers,Accept:'application/vnd.github.object+json'},cache:'no-store',signal});
+ if(r.status===401)throw Error('GitHub rejected this token. Update it in Settings');
  if(r.status===404)throw Error('Check that your token has access to ielts-lab-study');
  if(!r.ok)throw Error('Read HTTP '+r.status);
  const o=await r.json();
@@ -55,31 +57,34 @@ function refreshViews(previous,merged){
 }
 async function syncNow(manual=false){
  clearTimeout(syncTimer);
- const token=$('token').value.trim();if(!token){syncStatus('Enter a GitHub token to start sync');return}
+ const token=$('token').value.trim();if(!token){syncStatus('Private sync needs a GitHub token in this browser. You can also merge a backup in Settings.');return}
  if(!manual&&!enabled())return;
  if(syncBusy){syncAgain=true;return}
  if(!navigator.onLine){syncStatus('Offline · saved on this device');return}
- syncBusy=true;syncAgain=false;$('sync').disabled=true;syncStatus('Syncing…');
+ syncBusy=true;syncAgain=false;$('sync').disabled=true;syncStatus('Loading private study records…');
  const headers={Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'};
+ let loaded=false;
  try{
   let done=false;
   for(let attempt=0;attempt<3;attempt++){
    const {remote,sha}=await requestState(headers);
    if($('token').value.trim()!==token)throw Error('Token changed. Sync again.');
    const payload=merge(state,remote);
+   const previous=state;state=payload;
+   applyingRemote=true;try{save()}finally{applyingRemote=false}
+   refreshViews(previous,state);loaded=true;
+   const serialized=JSON.stringify(payload);
    if(!equal(payload,remote)){
-    const r=await fetch(syncURL,{method:'PUT',headers,body:JSON.stringify({message:'Sync IELTS study records',branch:'main',content:b64(enc.encode(JSON.stringify(payload))),...(sha?{sha}:{})}),signal:AbortSignal.timeout(25000)});
+    const r=await fetch(syncURL,{method:'PUT',headers,body:JSON.stringify({message:'Sync IELTS study records',branch:'main',content:b64(enc.encode(serialized)),...(sha?{sha}:{})}),signal:AbortSignal.timeout(25000)});
     if(r.status===409||r.status===422){if(attempt<2){await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));continue}}
     if(!r.ok)throw Error('Write HTTP '+r.status+' (check Contents read and write access)');
    }
-   const previous=state;state=merge(state,payload);
-   // Edits arriving during the request are merged locally and queued for the next upload.
-   dirty=!equal(state,payload);applyingRemote=true;try{save()}finally{applyingRemote=false}
-   refreshViews(previous,state);done=true;break;
+   // Edits arriving during upload remain local and are queued for the next upload.
+   dirty=JSON.stringify(state)!==serialized;done=true;break;
   }
   if(!done)throw Error('Sync conflict. Try again shortly.');
   failures=0;lastSuccess=Date.now();syncStatus((dirty?'Local changes pending · ':'Synced · ')+new Date(lastSuccess).toLocaleTimeString('en-GB'));
- }catch(e){failures++;syncStatus('Sync failed: '+e.message+'. Local changes are saved.')}
+ }catch(e){failures++;syncStatus((loaded?'Cloud records loaded. Upload failed: ':'Sync failed: ')+e.message+'. Local changes are saved.')}
  finally{syncBusy=false;$('sync').disabled=false;if(enabled()){if(failures)scheduleSync(Math.min(300000,15000*2**Math.min(failures-1,4)));else if(dirty||syncAgain)scheduleSync()}}
 }
 $('sync').onclick=()=>{persistedPrefs();syncNow(true)};
@@ -88,4 +93,4 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('focus',()=>{if(enabled()&&Date.now()-lastSuccess>15000)scheduleSync(0)});
 setInterval(()=>{if(enabled()&&Date.now()-lastSuccess>60000&&!syncBusy&&!failures)scheduleSync(0)},30000);
 const initialStudySync=enabled()?syncNow(false):Promise.resolve();
-if(!enabled())syncStatus('Local only · add a GitHub token to sync');
+if(!enabled())syncStatus($('token').value?'Auto-sync paused · changes are saved locally':'Private sync needs a GitHub token in this browser. You can also merge a backup in Settings.');

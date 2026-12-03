@@ -3,6 +3,21 @@
 const syncRepository='https://api.github.com/repos/sliang0816/ielts-lab-study';
 const syncURL=syncRepository+'/contents/data/state.json';
 const syncPref='ielts-sync-preferences-v1',syncSecret='ielts-sync-token-v1';
+const syncService=document.querySelector('meta[name="study-sync-service"]').content.trim().replace(/\/$/,'');
+const sessionKey='ielts-study-session';
+let studySession='',loginError=false;
+if(syncService){
+ const hash=new URLSearchParams(location.hash.slice(1));
+ try{studySession=localStorage.getItem(sessionKey)||''}catch{}
+ const returned=hash.get('study_session');
+ if(returned&&/^\d{10}\.[\w-]{43}\.[\w-]{43}$/.test(returned)){
+  studySession=returned;
+  try{localStorage.setItem(sessionKey,studySession)}catch{}
+ }
+ loginError=hash.has('study_login_error');
+ if(returned||loginError)history.replaceState(null,'',location.pathname+location.search);
+ $('syncLegacy').hidden=true;$('studyAccount').hidden=false;
+}
 state=migrateVocabulary(state);
 for(const id of Object.keys(localStorage)){
  const kind=id.startsWith('ielts-review-v1:')?'reviewAnalysis':/^ielts-text-v1:.+:zh:/.test(id)?'paragraphTranslations':null;
@@ -16,8 +31,17 @@ save();
 let syncTimer=null,syncBusy=false,syncAgain=false,dirty=false,applyingRemote=false,failures=0,lastLocal=JSON.stringify(state),lastSuccess=0;
 const localSave=save;
 function syncStatus(msg){for(const id of ['status','syncIndicator','studySyncStatus'])$(id).textContent=msg}
-$('studySyncSettings').onclick=()=> $('nav').querySelector('[data-view="settings"]').click();
-function enabled(){return $('autoSync').checked&&!!$('token').value.trim()}
+const openSyncSettings=()=> $('nav').querySelector('[data-view="settings"]').click();
+const signIn=()=>location.assign(syncService+'/login');
+function showSignIn(){
+ $('studySyncSettings').textContent=syncService&&!studySession?'Sign in with GitHub':'Sync settings';
+ $('studySignIn').hidden=!!studySession;
+}
+showSignIn();
+$('studySyncSettings').onclick=()=>syncService&&!studySession?signIn():openSyncSettings();
+$('studySignIn').onclick=signIn;
+const syncCredential=()=>syncService?studySession:$('token').value.trim();
+function enabled(){return !!syncCredential()&&(!!syncService||$('autoSync').checked)}
 function scheduleSync(delay=4500){clearTimeout(syncTimer);if(enabled())syncTimer=setTimeout(()=>syncNow(false),delay)}
 function saveStudyCache(kind,id,entry){
  state[kind]??={};state[kind][id]={...entry,updated:now()};save();
@@ -34,7 +58,12 @@ $('autoSync').onchange=()=>{persistedPrefs();if(enabled())scheduleSync(0);else{c
 $('token').onchange=()=>{persistedPrefs();if(enabled())scheduleSync(0);else syncStatus('Enter a GitHub token to enable sync')};
 async function requestState(headers){
  const signal=AbortSignal.timeout(20000);
- const r=await fetch(syncURL+'?ref=main',{headers:{...headers,Accept:'application/vnd.github.object+json'},cache:'no-store',signal});
+ const r=await fetch(syncService?syncService+'/study':syncURL+'?ref=main',{headers:{...headers,Accept:'application/vnd.github.object+json'},cache:'no-store',signal});
+ if(syncService&&r.status===401){
+  studySession='';try{localStorage.removeItem(sessionKey)}catch{}
+  showSignIn();
+  throw Error('Session expired. Sign in with GitHub again');
+ }
  if(r.status===401)throw Error('GitHub rejected this token. Update it in Settings');
  if(r.status===404)throw Error('Check that your token has access to ielts-lab-study');
  if(!r.ok)throw Error('Read HTTP '+r.status);
@@ -57,7 +86,7 @@ function refreshViews(previous,merged){
 }
 async function syncNow(manual=false){
  clearTimeout(syncTimer);
- const token=$('token').value.trim();if(!token){syncStatus('Private sync needs a GitHub token in this browser. You can also merge a backup in Settings.');return}
+ const token=syncCredential();if(!token){syncStatus(syncService?'Sign in with GitHub to restore your records.':'Private sync needs a GitHub token in this browser. You can also merge a backup in Settings.');return}
  if(!manual&&!enabled())return;
  if(syncBusy){syncAgain=true;return}
  if(!navigator.onLine){syncStatus('Offline · saved on this device');return}
@@ -68,14 +97,14 @@ async function syncNow(manual=false){
   let done=false;
   for(let attempt=0;attempt<3;attempt++){
    const {remote,sha}=await requestState(headers);
-   if($('token').value.trim()!==token)throw Error('Token changed. Sync again.');
+   if(syncCredential()!==token)throw Error('Sync session changed');
    const payload=merge(state,remote);
    const previous=state;state=payload;
    applyingRemote=true;try{save()}finally{applyingRemote=false}
    refreshViews(previous,state);loaded=true;
    const serialized=JSON.stringify(payload);
    if(!equal(payload,remote)){
-    const r=await fetch(syncURL,{method:'PUT',headers,body:JSON.stringify({message:'Sync IELTS study records',branch:'main',content:b64(enc.encode(serialized)),...(sha?{sha}:{})}),signal:AbortSignal.timeout(25000)});
+    const r=await fetch(syncService?syncService+'/study':syncURL,{method:'PUT',headers,body:JSON.stringify({message:'Sync IELTS study records',branch:'main',content:b64(enc.encode(serialized)),...(sha?{sha}:{})}),signal:AbortSignal.timeout(25000)});
     if(r.status===409||r.status===422){if(attempt<2){await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));continue}}
     if(!r.ok)throw Error('Write HTTP '+r.status+' (check Contents read and write access)');
    }
@@ -93,4 +122,4 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.addEventListener('focus',()=>{if(enabled()&&Date.now()-lastSuccess>15000)scheduleSync(0)});
 setInterval(()=>{if(enabled()&&Date.now()-lastSuccess>60000&&!syncBusy&&!failures)scheduleSync(0)},30000);
 const initialStudySync=enabled()?syncNow(false):Promise.resolve();
-if(!enabled())syncStatus($('token').value?'Auto-sync paused · changes are saved locally':'Private sync needs a GitHub token in this browser. You can also merge a backup in Settings.');
+if(!enabled())syncStatus(syncService?(loginError?'Sign-in failed. Check your GitHub account and try again.':'Sign in with GitHub to restore your records.'):$('token').value?'Auto-sync paused · changes are saved locally':'Private sync needs a GitHub token in this browser. You can also merge a backup in Settings.');

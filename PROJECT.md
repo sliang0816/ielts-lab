@@ -18,7 +18,7 @@ python -m http.server 8080 --bind 127.0.0.1
 
 ## 架构与数据
 
-浏览器从同源 JSON 加载练习资料，将草稿、学习记录和词汇缓存写入 LocalStorage，并在配置令牌后通过 GitHub Contents API 合并。PDF.js 负责原版查看和文本提取，DeepSeek 负责在线语境词义。脚本按 `index.html` 中的顺序加载，多个脚本会包装已有的渲染及批改入口。
+浏览器从同源 JSON 加载练习资料，将草稿、学习记录和词汇缓存写入 LocalStorage。在线版通过 GitHub 登录后的 Worker 会话和 GitHub Contents API 合并学习记录。PDF.js 负责原版查看和文本提取，DeepSeek 负责在线语境词义。脚本按 `index.html` 中的顺序加载，多个脚本会包装已有的渲染及批改入口。
 
 | 文件或目录 | 职责 |
 | --- | --- |
@@ -27,6 +27,7 @@ python -m http.server 8080 --bind 127.0.0.1
 | `cambridge13-ui.js`、`library.js` | 教材索引、PDF 页码导航、评分 |
 | `text-reader.js`、`exam-ui.js` | 文章和题目、折叠译文、词汇弹窗、逐题解析、题号导航、DeepSeek 设置 |
 | `auto-sync.js` | 本地保存后的延迟同步、远端合并、冲突重试 |
+| `sync-worker.mjs` | GitHub 登录、会话验证及私有学习仓库读写 |
 | `materials/` | Cambridge IELTS 13、14、15 PDF |
 | `data/catalog.json`、`data/cambridge*.js` | 教材目录、PDF 页码、答案索引 |
 | `data/parsed/`、`data/translations/`、`data/analysis/` | 结构化原文与题目、中文译文、精读及词汇和逐题解析 |
@@ -49,11 +50,28 @@ python -m http.server 8080 --bind 127.0.0.1
 
 ## DeepSeek 和 GitHub 同步
 
+### GitHub 登录接入
+
+`sync-worker.mjs` 提供登录和私有仓库同步。部署时，将 GitHub OAuth App 的 Callback URL 设为 Worker 公网地址加 `/callback`，OAuth App 仅用于识别账号。Worker 的 `APP_URL` 设为 `https://sliang0816.github.io/ielts-lab/`，`OWNER_GITHUB_ID` 设为 GitHub 账号的数字 ID。通过 Worker 的 Secrets 配置 `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、至少 32 字节随机生成的 `SESSION_SECRET`，以及仅授权私有学习仓库 Contents 读写的 `STUDY_REPO_TOKEN`。
+
+```powershell
+npx.cmd --yes wrangler@4 login --device --browser=false --use-keyring --scopes account:read user:read workers:write workers_scripts:write
+npx.cmd --yes wrangler@4 deploy
+```
+
+设备授权接口返回 403 时，可去掉 `--device` 改用浏览器授权。浏览器需在 Wrangler 所在电脑打开授权链接，完成后会返回本机 `localhost:8976`。
+
+从第一次部署的输出取得 Worker HTTPS 地址。创建 GitHub OAuth App 后，在该 Worker 的 **Settings → Variables and Secrets** 录入四项配置。仓库 Token 通过 GitHub Fine-grained tokens 创建，资源所有者选 `sliang0816`，只选择 `ielts-lab-study`，权限为 **Contents → Read and write**。所有密钥填在 Worker 后台。
+
+当前 Worker 地址为 `https://ielts-lab-sync.ielts-lab.workers.dev`，OAuth 回调地址为 `https://ielts-lab-sync.ielts-lab.workers.dev/callback`。
+
+线上 `index.html` 的 `study-sync-service` 元标签指定 Worker 地址。只读预检确认 Worker 能读取私有学习仓库后，再发布这一地址并用实际账号登录验收。本地开发可清空该元标签启用独立的旧版同步调试界面。
+
 - 词汇查询走 `https://api.deepseek.com/chat/completions`，模型为 `deepseek-flash`，使用 JSON 输出和 `thinking.type: disabled`。词义对象保存 `word`、`syllables`、`uk`、`us`、`pos`、`meaning`、`example`、`translation`、`collocation`、`synonym`。查询缓存按文章、词或短语及语境保存。
 - Settings 中可测试连接、选择记住密钥或清除本机密钥。浏览器记住凭据时使用 LocalStorage 明文保存。源码、学习数据和备份只能包含业务数据。
 - 同步格式为 `{version: 1, drafts: {}, words: {}, history: {}, lookupCache: {}, paragraphTranslations: {}, reviewAnalysis: {}}`。草稿包含答案、用时和笔记，历史包含评分及错题，生词记录包含复习状态。
-- 启用自动同步并填写 Token 后，修改约 4.5 秒后提交，交卷立即同步。打开页面、恢复连接或返回页面时会安排读取和合并。同步失败保留本地记录并重试。
-- 同步目标为私有仓库 sliang0816/ielts-lab-study，沿用 Contents API。合并按草稿时间与记录 ID 进行。每台可信设备首次在 Settings 设置 Token，权限选该私有仓库的 Contents: Read and write。公开应用仓库中的旧同步文件为历史数据。
+- 登录 GitHub 后自动恢复，修改约 4.5 秒后提交，交卷立即同步。打开页面、恢复连接或返回页面时会安排读取和合并。同步失败保留本地记录并重试。
+- 同步目标为私有仓库 sliang0816/ielts-lab-study，沿用 Contents API。合并按草稿时间与记录 ID 进行。公开应用仓库中的旧同步文件为历史数据。
 
 ## 教材进度
 

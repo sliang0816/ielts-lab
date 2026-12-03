@@ -1,0 +1,7 @@
+name = "ielts-lab-sync"
+main = "sync-worker.mjs"
+compatibility_date = "2026-12-03"
+
+[vars]
+APP_URL = "https://sliang0816.github.io/ielts-lab/"
+OWNER_GITHUB_ID = "133216968"
